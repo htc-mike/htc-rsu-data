@@ -40,7 +40,7 @@ function Memberships() {
         setMembershipSubStatuses(subStatuses)
         
         // Fetch membership summary data
-        const { data: summaryData, error: summaryError } = await supabase.from('v_membership_summary').select('*')
+        const { data: summaryData, error: summaryError } = await supabase.from('v_membership_changes').select('*')
         
         if (summaryError) throw summaryError
         
