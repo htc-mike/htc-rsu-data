@@ -28,15 +28,23 @@ function Home() {
 
         // Fetch membership summary data
         const { data: membershipSummary, error: summaryError } = await supabase
-          .from('v_membership_summary')
-          .select('month, ending_total, new')
-        console.log('Membership summary data:', membershipSummary)
-        console.log('Membership summary error:', summaryError)
+          .from('v_membership_changes')
+          .select('date, ending_total, new')
+          .order('date', { ascending: true })
         if (membershipSummary) {
-          // Take the last 12 months of data (assuming it's ordered chronologically)
-          const last12Months = membershipSummary.slice(-12)
+          // Rolling year: the current month plus the 11 months before it
+          const now = new Date()
+          const windowStart = new Date(now.getFullYear(), now.getMonth() - 11, 1)
+          const last12Months = membershipSummary.filter(m => {
+            const [y, mo] = m.date.slice(0, 7).split('-').map(Number)
+            return new Date(y, mo - 1, 1) >= windowStart
+          })
           const sortedData = last12Months.map(m => ({
-            month: m.month,
+            // e.g. "Dec '25" so the year is clear when the window spans two calendar years
+            month: (() => {
+              const d = new Date(`${m.date.slice(0, 7)}-01T00:00:00`)
+              return `${d.toLocaleString('default', { month: 'short' })} '${String(d.getFullYear()).slice(-2)}`
+            })(),
             ending_total: Number(m.ending_total) || 0,
             new: Number(m.new) || 0
           }))

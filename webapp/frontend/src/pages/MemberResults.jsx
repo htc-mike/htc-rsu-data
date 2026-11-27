@@ -10,7 +10,6 @@ function MemberResults() {
   const [error, setError] = useState(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [eventFilter, setEventFilter] = useState('all')
-  const [raceFilter, setRaceFilter] = useState('all')
   const [locationFilter, setLocationFilter] = useState('all')
   const [distanceFilter, setDistanceFilter] = useState('all')
   const [yearFilter, setYearFilter] = useState(new Date().getFullYear().toString())
@@ -78,7 +77,6 @@ function MemberResults() {
 
   // Get unique values for filters
   const uniqueEvents = [...new Set(results.map(r => r.event_name))].sort()
-  const uniqueRaces = [...new Set(results.map(r => r.race))].sort()
   const uniqueLocations = [...new Set(results.map(r => r.location))].sort()
   const uniqueDistances = [...new Set(results.map(r => r.distance))].sort()
   const uniqueYears = [...new Set(results.map(r => r.event_date ? r.event_date.split('-')[0] : null))].filter(Boolean).sort().reverse()
@@ -96,12 +94,11 @@ function MemberResults() {
       result.location?.toLowerCase().includes(searchTerm.toLowerCase())
     
     const matchesEvent = eventFilter === 'all' || result.event_name === eventFilter
-    const matchesRace = raceFilter === 'all' || result.race === raceFilter
     const matchesLocation = locationFilter === 'all' || result.location === locationFilter
     const matchesDistance = distanceFilter === 'all' || result.distance === distanceFilter
     const matchesYear = yearFilter === 'all' || (result.event_date && result.event_date.startsWith(yearFilter))
     
-    return matchesSearch && matchesEvent && matchesRace && matchesLocation && matchesDistance && matchesYear
+    return matchesSearch && matchesEvent && matchesLocation && matchesDistance && matchesYear
   })
 
   // Calculate KPIs
@@ -195,6 +192,14 @@ function MemberResults() {
     })
   }
 
+  // Age grade is stored as text, usually already with a trailing "%" (e.g. "46.17%"),
+  // but some older rows have none. Normalize so exactly one "%" is shown.
+  const formatAgeGrade = (value) => {
+    if (!value) return 'N/A'
+    const text = value.toString().trim().replace(/[%$\s]+$/, '')
+    return text ? `${text}%` : 'N/A'
+  }
+
   const formatTime = (time) => {
     if (!time) return 'N/A'
     return time
@@ -256,23 +261,23 @@ function MemberResults() {
       </div>
 
       <div className="card p-6 mb-6 animate-slide-in">
-        <div className="flex gap-4 items-center flex-wrap">
-          <div className="flex-1 min-w-[200px] relative">
+        <div className="flex gap-4 items-center flex-nowrap">
+          <div className="flex-[2] min-w-0 relative">
             <Search className="h-5 w-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-[#94A3B8]" />
             <input
               type="text"
-              placeholder="Search by name, event, race, or location..."
+              placeholder="Search name, event, race, or location..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-10 pr-4 py-2 bg-[#1E293B] border border-[#334155] rounded-lg text-white placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
             />
           </div>
-          <div className="relative">
+          <div className="relative flex-1 min-w-0">
             <Filter className="h-5 w-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-[#94A3B8]" />
             <select
               value={eventFilter}
               onChange={(e) => setEventFilter(e.target.value)}
-              className="pl-10 pr-4 py-2 bg-[#1E293B] border border-[#334155] rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all appearance-none cursor-pointer"
+              className="w-full truncate pl-10 pr-4 py-2 bg-[#1E293B] border border-[#334155] rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all appearance-none cursor-pointer"
             >
               <option value="all">All Events</option>
               {uniqueEvents.map(event => (
@@ -280,25 +285,12 @@ function MemberResults() {
               ))}
             </select>
           </div>
-          <div className="relative">
-            <Trophy className="h-5 w-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-[#94A3B8]" />
-            <select
-              value={raceFilter}
-              onChange={(e) => setRaceFilter(e.target.value)}
-              className="pl-10 pr-4 py-2 bg-[#1E293B] border border-[#334155] rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all appearance-none cursor-pointer"
-            >
-              <option value="all">All Races</option>
-              {uniqueRaces.map(race => (
-                <option key={race} value={race}>{race}</option>
-              ))}
-            </select>
-          </div>
-          <div className="relative">
+          <div className="relative flex-1 min-w-0">
             <MapPin className="h-5 w-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-[#94A3B8]" />
             <select
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
-              className="pl-10 pr-4 py-2 bg-[#1E293B] border border-[#334155] rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all appearance-none cursor-pointer"
+              className="w-full truncate pl-10 pr-4 py-2 bg-[#1E293B] border border-[#334155] rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all appearance-none cursor-pointer"
             >
               <option value="all">All Locations</option>
               {uniqueLocations.map(location => (
@@ -306,12 +298,12 @@ function MemberResults() {
               ))}
             </select>
           </div>
-          <div className="relative">
+          <div className="relative flex-1 min-w-0">
             <Ruler className="h-5 w-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-[#94A3B8]" />
             <select
               value={distanceFilter}
               onChange={(e) => setDistanceFilter(e.target.value)}
-              className="pl-10 pr-4 py-2 bg-[#1E293B] border border-[#334155] rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all appearance-none cursor-pointer"
+              className="w-full truncate pl-10 pr-4 py-2 bg-[#1E293B] border border-[#334155] rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all appearance-none cursor-pointer"
             >
               <option value="all">All Distances</option>
               {uniqueDistances.map(distance => (
@@ -319,12 +311,12 @@ function MemberResults() {
               ))}
             </select>
           </div>
-          <div className="relative">
+          <div className="relative flex-1 min-w-0">
             <Calendar className="h-5 w-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-[#94A3B8]" />
             <select
               value={yearFilter}
               onChange={(e) => setYearFilter(e.target.value)}
-              className="pl-10 pr-4 py-2 bg-[#1E293B] border border-[#334155] rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all appearance-none cursor-pointer"
+              className="w-full truncate pl-10 pr-4 py-2 bg-[#1E293B] border border-[#334155] rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all appearance-none cursor-pointer"
             >
               <option value="all">All Years</option>
               {uniqueYears.map(year => (
@@ -480,7 +472,7 @@ function MemberResults() {
                                         {result.pace || 'N/A'}
                                       </td>
                                       <td className="px-4 py-2 whitespace-nowrap text-sm text-white">
-                                        {result.age_grade ? `${result.age_grade}%` : 'N/A'}
+                                        {formatAgeGrade(result.age_grade)}
                                       </td>
                                     </tr>
                                   ))}
