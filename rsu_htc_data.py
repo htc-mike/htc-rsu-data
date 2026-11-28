@@ -175,11 +175,21 @@ def update_results(rsu: RSU_Data, db: PostgresDB, refresh = False):
             from htc.races r
                 join htc.events e on e.race_id = r.race_id                   
         """        
+    # Applies in both modes:
+    #  - skip future events (they can't have results yet)
+    #  - skip events that ended more than a year ago (RunSignup returns error 414 for
+    #    those unless the caller is the race director/timer/etc.; we already have what we can get)
+    sql_filters = [
+        "e.start_time <= now()",
+        "coalesce(e.end_time, e.start_time) >= now() - interval '1 year'",
+    ]
     if not refresh:
+        # Skip events we already have results for
         sql += """
           left join htc.results s on s.race_id = r.race_id and s.event_id = e.event_id
-          where s.result_id is null
-          """  
+          """
+        sql_filters.append("s.result_id is null")
+    sql += " where " + " and ".join(sql_filters)
 
     df = db.select_df(sql)
     for index, row in df.iterrows():

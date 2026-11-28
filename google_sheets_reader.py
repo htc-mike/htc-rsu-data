@@ -70,20 +70,60 @@ class GoogleSheetsReader:
             data = worksheet.get(range_name.split('!')[1] if '!' in range_name else None)
         elif sheet_name:
             worksheet = spreadsheet.worksheet(sheet_name)
-            data = worksheet.get_all_records()
+            data = self._get_records(worksheet)
         elif gid:
             # Find worksheet by GID
             worksheet = spreadsheet.get_worksheet_by_id(int(gid))
-            data = worksheet.get_all_records()
+            data = self._get_records(worksheet)
         else:
             # Use first worksheet
             worksheet = spreadsheet.sheet1
-            data = worksheet.get_all_records()
+            data = self._get_records(worksheet)
         
         # Convert to DataFrame
         df = pd.DataFrame(data)
         
         return df
+
+    @staticmethod
+    def _get_records(worksheet):
+        """
+        Like worksheet.get_all_records(), but tolerant of a header row with blank or
+        duplicate headers (get_all_records raises GSpreadException in that case).
+
+        - The first blank header is kept as "" (the check register loader maps it to "note").
+        - Any further blank headers are dropped (stray/empty columns at the edge of the sheet).
+        - Other duplicate headers are kept, with a numeric suffix (name_2, name_3, ...).
+        - Values are converted to numbers where possible, like get_all_records().
+        """
+        from gspread.utils import numericise_all
+
+        values = worksheet.get_all_values()
+        if not values:
+            return []
+
+        header_row, rows = values[0], values[1:]
+        keep = []          # (column index, final header name)
+        seen = {}
+        blank_kept = False
+        for i, raw in enumerate(header_row):
+            name = raw.strip()
+            if name == '':
+                if blank_kept:
+                    continue
+                blank_kept = True
+            elif name in seen:
+                seen[name] += 1
+                name = f'{name}_{seen[name]}'
+            else:
+                seen[name] = 1
+            keep.append((i, name))
+
+        records = []
+        for row in rows:
+            row = row + [''] * (len(header_row) - len(row))
+            records.append({name: numericise_all([row[i]])[0] for i, name in keep})
+        return records
 
     def _extract_spreadsheet_id(self, url):
         """
