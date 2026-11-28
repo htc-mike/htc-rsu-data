@@ -70,12 +70,16 @@ function Home() {
           .select('*')
           .order('trans_date', { ascending: true })
         if (summaryData) {
-          const twelveMonthsAgo = new Date()
-          twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 12)
+          // Rolling year: the current month plus the 11 months before it
+          // (the sheet pre-lists future months, so those are excluded too)
+          const nowDate = new Date()
+          const windowStart = new Date(nowDate.getFullYear(), nowDate.getMonth() - 11, 1)
+          const windowEnd = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1)
           const filteredData = summaryData
             .filter(s => {
-              const [year, month, day] = s.trans_date.split('T')[0].split('-').map(Number)
-              return new Date(year, month - 1, day) >= twelveMonthsAgo
+              const [year, month] = s.trans_date.split('T')[0].split('-').map(Number)
+              const monthStart = new Date(year, month - 1, 1)
+              return monthStart >= windowStart && monthStart <= windowEnd
             })
             .map(s => ({
               date: s.trans_date.split('T')[0],

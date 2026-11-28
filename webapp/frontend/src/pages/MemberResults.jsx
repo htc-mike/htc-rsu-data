@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Search, Filter, Calendar, Trophy, Users, MapPin, Ruler, ChevronDown, ChevronRight } from 'lucide-react'
+import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import { supabase } from '../supabaseClient.js'
 import SportShoeIcon from '../components/SportShoeIcon'
 import SquareSquareIcon from '../components/SquareSquareIcon'
@@ -86,7 +87,10 @@ function MemberResults() {
   console.log('Years found:', uniqueYears)
 
   // Filter results
-  const filteredResults = results.filter(result => {
+  const currentYear = new Date().getFullYear().toString()
+
+  // Shared filter logic; `year` is the year to match ('all' for no year restriction)
+  const matchesFilters = (result, year) => {
     const matchesSearch = 
       result.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       result.event_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -96,10 +100,14 @@ function MemberResults() {
     const matchesEvent = eventFilter === 'all' || result.event_name === eventFilter
     const matchesLocation = locationFilter === 'all' || result.location === locationFilter
     const matchesDistance = distanceFilter === 'all' || result.distance === distanceFilter
-    const matchesYear = yearFilter === 'all' || (result.event_date && result.event_date.startsWith(yearFilter))
+    const matchesYear = year === 'all' || (result.event_date && result.event_date.startsWith(year))
     
     return matchesSearch && matchesEvent && matchesLocation && matchesDistance && matchesYear
-  })
+  }
+
+  const filteredResults = results.filter(result => matchesFilters(result, yearFilter))
+  // The analytics charts always cover the current year, whatever the year filter says
+  const chartResults = results.filter(result => matchesFilters(result, currentYear))
 
   // Calculate KPIs
   const calculateKPIs = () => {
@@ -119,6 +127,75 @@ function MemberResults() {
   }
 
   const kpis = calculateKPIs()
+
+  // ---- Member analytics: current year only (search/event/location/distance filters still apply) ----
+  const raceKeyOf = (r) => `${r.event_date}|${r.event_name}|${r.race}`
+
+  // 1. Top race participants: members with the most distinct races
+  const topParticipants = (() => {
+    const byMember = {}
+    chartResults.forEach(r => {
+      const name = r.name?.trim()
+      if (!name) return
+      if (!byMember[name]) byMember[name] = new Set()
+      byMember[name].add(raceKeyOf(r))
+    })
+    return Object.entries(byMember)
+      .map(([name, races]) => ({ name, races: races.size }))
+      .sort((a, b) => b.races - a.races || a.name.localeCompare(b.name))
+      .slice(0, 10)
+  })()
+
+  // 2. Participation by month: member entries and distinct members per month
+  const monthlyParticipation = (() => {
+    const byMonth = {}
+    chartResults.forEach(r => {
+      if (!r.event_date || !r.name?.trim()) return
+      const key = r.event_date.slice(0, 7)
+      if (!byMonth[key]) byMonth[key] = { entries: 0, members: new Set() }
+      byMonth[key].entries += 1
+      byMonth[key].members.add(r.name.trim())
+    })
+    return Object.keys(byMonth).sort().map(key => {
+      const [y, m] = key.split('-').map(Number)
+      const label = new Date(y, m - 1, 1).toLocaleString('default', { month: 'short' })
+      return {
+        month: `${label} '${String(y).slice(-2)}`,
+        entries: byMonth[key].entries,
+        members: byMonth[key].members.size
+      }
+    })
+  })()
+
+  // 3. Distance mix: member entries by race distance bucket
+  const distanceBuckets = [
+    { label: 'Unknown', max: 0 },
+    { label: 'Under 5K', max: 3.0 },
+    { label: '5K', max: 3.3 },
+    { label: '5K–10K', max: 6.0 },
+    { label: '10K', max: 6.4 },
+    { label: '10K–Half', max: 13.0 },
+    { label: 'Half Marathon', max: 13.3 },
+    { label: 'Half–Marathon', max: 26.0 },
+    { label: 'Marathon+', max: Infinity }
+  ]
+  const distanceMix = (() => {
+    const counts = {}
+    chartResults.forEach(r => {
+      const mi = Number(r.distance_mi) || 0
+      const bucket = mi <= 0 ? distanceBuckets[0] : distanceBuckets.slice(1).find(b => mi <= b.max)
+      counts[bucket.label] = (counts[bucket.label] || 0) + 1
+    })
+    return distanceBuckets
+      .filter(b => counts[b.label])
+      .map(b => ({ name: b.label, value: counts[b.label] }))
+  })()
+  const PIE_COLORS = ['#3B82F6', '#10b981', '#F59E0B', '#8B5CF6', '#EF4444', '#06B6D4', '#EC4899', '#84CC16', '#94A3B8']
+  const chartTooltipProps = {
+    contentStyle: { backgroundColor: '#1E293B', border: '1px solid #334155', borderRadius: '8px' },
+    itemStyle: { color: '#F8FAFC' },
+    labelStyle: { color: '#F8FAFC' }
+  }
 
   // Group results by event and race
   const groupedResults = filteredResults.reduce((acc, result) => {
@@ -210,7 +287,10 @@ function MemberResults() {
 
   return (
     <div className="animate-fade-in">
-      <h1 className="text-5xl font-bold mb-8 text-white">Member Results</h1>
+      <h1 className="text-5xl font-bold mb-2 text-white">Member Results</h1>
+      <p className="text-[#94A3B8] mb-8">
+        These analytics are based on the results published in the HTC newsletter and do not reflect all races members have participated.
+      </p>
 
       <div className="grid grid-cols-1 md:grid-cols-5 gap-6 mb-8">
         <div className="card p-6 animate-fade-in" style={{ animationDelay: '0.1s' }}>
@@ -257,6 +337,72 @@ function MemberResults() {
             </div>
             <MapPin className="h-8 w-8 text-red-400" />
           </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+        <div className="card p-6 animate-slide-in">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-2xl font-bold text-white">Top Race Participants <span className="text-[#94A3B8] text-lg font-medium">{currentYear}</span></h2>
+            <Trophy className="h-6 w-6 text-yellow-400" />
+          </div>
+          {topParticipants.length === 0 ? (
+            <div className="h-[300px] flex items-center justify-center text-[#94A3B8]">No data</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={300}>
+              <BarChart data={topParticipants} layout="vertical" margin={{ left: 8, right: 16 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                <XAxis type="number" allowDecimals={false} stroke="#94A3B8" />
+                <YAxis type="category" dataKey="name" width={110} interval={0} tick={{ fontSize: 12 }} stroke="#94A3B8" />
+                <Tooltip {...chartTooltipProps} cursor={{ fill: '#334155', opacity: 0.4 }} />
+                <Bar dataKey="races" name="Races" fill="#F59E0B" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+
+        <div className="card p-6 animate-slide-in">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-2xl font-bold text-white">Participation by Month <span className="text-[#94A3B8] text-lg font-medium">{currentYear}</span></h2>
+            <Calendar className="h-6 w-6 text-blue-400" />
+          </div>
+          {monthlyParticipation.length === 0 ? (
+            <div className="h-[300px] flex items-center justify-center text-[#94A3B8]">No data</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={300}>
+              <BarChart data={monthlyParticipation}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                <XAxis dataKey="month" angle={-45} textAnchor="end" height={60} stroke="#94A3B8" />
+                <YAxis allowDecimals={false} stroke="#94A3B8" />
+                <Tooltip {...chartTooltipProps} cursor={{ fill: '#334155', opacity: 0.4 }} />
+                <Legend />
+                <Bar dataKey="entries" name="Entries" fill="#3B82F6" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="members" name="Members" fill="#10b981" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+
+        <div className="card p-6 animate-slide-in">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-2xl font-bold text-white">Distance Mix <span className="text-[#94A3B8] text-lg font-medium">{currentYear}</span></h2>
+            <Ruler className="h-6 w-6 text-orange-400" />
+          </div>
+          {distanceMix.length === 0 ? (
+            <div className="h-[300px] flex items-center justify-center text-[#94A3B8]">No data</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={300}>
+              <PieChart>
+                <Pie data={distanceMix} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95} paddingAngle={2} stroke="#0F172A">
+                  {distanceMix.map((entry, i) => (
+                    <Cell key={entry.name} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip {...chartTooltipProps} />
+                <Legend wrapperStyle={{ color: '#94A3B8', fontSize: 12 }} />
+              </PieChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
 

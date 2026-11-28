@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
+import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import { DollarSign, TrendingDown, TrendingUp, Activity, Filter } from 'lucide-react'
 import { supabase } from '../supabaseClient.js'
 
@@ -149,10 +149,41 @@ function Finance() {
   }
 
   // Prepare time series data
-  const timeSeriesData = summaryData.map(item => ({
-    date: item.trans_month || formatMonthYear(item.trans_date),
-    balance: item.balance || 0
-  }))
+  // Rolling year: the current month plus the 11 months before it
+  // (the sheet pre-lists future months, so those are excluded too)
+  const timeSeriesData = (() => {
+    const now = new Date()
+    const windowStart = new Date(now.getFullYear(), now.getMonth() - 11, 1)
+    const windowEnd = new Date(now.getFullYear(), now.getMonth(), 1)
+
+    // Total deposits and withdrawals per month (key: YYYY-MM) from the transaction detail
+    const flowByMonth = {}
+    detailData.forEach(d => {
+      if (!d.trans_date) return
+      const key = d.trans_date.slice(0, 7)
+      if (!flowByMonth[key]) flowByMonth[key] = { deposits: 0, withdrawals: 0 }
+      flowByMonth[key].deposits += Number(d.deposit) || 0
+      flowByMonth[key].withdrawals += Number(d.withdrawal) || 0
+    })
+
+    return summaryData
+      .map(item => {
+        const [y, m] = item.trans_date.split('T')[0].split('-').map(Number)
+        return { item, monthStart: new Date(y, m - 1, 1) }
+      })
+      .filter(({ monthStart }) => monthStart >= windowStart && monthStart <= windowEnd)
+      .sort((a, b) => a.monthStart - b.monthStart)
+      .map(({ item, monthStart }) => {
+        const key = item.trans_date.slice(0, 7)
+        return {
+          // e.g. "Dec '25" so the year is clear when the window spans two calendar years
+          date: `${monthStart.toLocaleString('default', { month: 'short' })} '${String(monthStart.getFullYear()).slice(-2)}`,
+          balance: Number(item.balance) || 0,
+          deposits: flowByMonth[key]?.deposits || 0,
+          withdrawals: flowByMonth[key]?.withdrawals || 0
+        }
+      })
+  })()
 
   if (loading) return <div className="text-center py-12 text-[#94A3B8] animate-fade-in">Loading finance data...</div>
   if (error) return <div className="text-center py-12 text-red-400">{error}</div>
@@ -203,20 +234,26 @@ function Finance() {
 
       {/* Time Series Chart */}
       <div className="card p-6 mb-8 animate-slide-in">
-        <h2 className="text-2xl font-bold text-white mb-4">Balance Over Time</h2>
+        <h2 className="text-2xl font-bold text-white mb-4">Balance Over Time <span className="text-[#94A3B8] text-lg font-medium">Last 12 months</span></h2>
         <ResponsiveContainer width="100%" height={300}>
-          <LineChart data={timeSeriesData}>
+          <ComposedChart data={timeSeriesData}>
             <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
             <XAxis dataKey="date" stroke="#94A3B8" fill="#94A3B8" />
-            <YAxis stroke="#94A3B8" fill="#94A3B8" tickFormatter={formatCompactCurrency} />
+            {/* Left axis: month-end balance (bars). Right axis: deposits / withdrawals (lines). */}
+            <YAxis yAxisId="balance" orientation="left" stroke="#94A3B8" fill="#94A3B8" tickFormatter={formatCompactCurrency} />
+            <YAxis yAxisId="flow" orientation="right" stroke="#94A3B8" fill="#94A3B8" tickFormatter={formatCompactCurrency} />
             <Tooltip 
               contentStyle={{ backgroundColor: '#1E293B', border: '1px solid #334155', borderRadius: '8px' }}
               itemStyle={{ color: '#F8FAFC' }}
+              labelStyle={{ color: '#F8FAFC' }}
+              cursor={{ fill: '#334155', opacity: 0.3 }}
               formatter={(value) => formatCurrency(value)}
             />
             <Legend />
-            <Line type="monotone" dataKey="balance" stroke="#3B82F6" strokeWidth={2} dot={{ r: 4 }} />
-          </LineChart>
+            <Bar yAxisId="balance" dataKey="balance" name="Balance" fill="#3B82F6" fillOpacity={0.35} radius={[4, 4, 0, 0]} />
+            <Line yAxisId="flow" type="monotone" dataKey="deposits" name="Deposits" stroke="#10b981" strokeWidth={3} dot={{ r: 4 }} />
+            <Line yAxisId="flow" type="monotone" dataKey="withdrawals" name="Withdrawals" stroke="#EF4444" strokeWidth={3} dot={{ r: 4 }} />
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
 
